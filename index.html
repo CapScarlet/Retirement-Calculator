@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Retirement Pot Calculator</title>
+
+  <style>
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial;
+      margin: 24px;
+      max-width: 1100px;
+    }
+
+    h1 { margin-bottom: 12px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(180px, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 900px){
+      .grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    label {
+      font-size: 12px;
+      color: #333;
+      display: block;
+      margin-bottom: 6px;
+    }
+
+    input {
+      width: 100%;
+      padding: 10px;
+      font-size: 14px;
+      box-sizing: border-box;
+    }
+
+    .card {
+      border: 1px solid #ddd;
+      border-radius: 12px;
+      padding: 14px;
+    }
+
+    .out {
+      font-size: 18px;
+      font-weight: 650;
+    }
+
+    .muted {
+      color: #555;
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    details { margin-top: 18px; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      border-bottom: 1px solid #eee;
+      padding: 8px;
+      text-align: right;
+    }
+
+    th:first-child, td:first-child {
+      text-align: left;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>How much do I need?</h1>
+
+  <!-- Core inputs -->
+  <div class="grid">
+    <div class="card">
+      <label>Retirement age</label>
+      <input id="retAge" type="number" value="58" step="1">
+    </div>
+
+    <div class="card">
+      <label>Life expectancy age</label>
+      <input id="lifeAge" type="number" value="80" step="1">
+      <div class="muted">Funds ages from retirement up to (but not including) this age.</div>
+    </div>
+
+    <div class="card">
+      <label>Required drawings (£/yr, today’s money)</label>
+      <input id="drawings" type="text" value="30,000">
+    </div>
+
+    <div class="card">
+      <label>Real return (return − inflation)</label>
+      <input id="realR" type="text" value="2.0">
+      <div class="muted">Enter as a percentage (e.g. 2.0 = 2%).</div>
+    </div>
+  </div>
+
+  <!-- Income -->
+  <div class="grid" style="margin-top:12px;">
+    <div class="card">
+      <label>State pension start age</label>
+      <input id="spAge" type="number" value="67">
+    </div>
+
+    <div class="card">
+      <label>State pension (£/yr)</label>
+      <input id="spAmt" type="text" value="12,000">
+    </div>
+
+    <div class="card">
+      <label>Other income start age</label>
+      <input id="oiAge" type="number" value="60">
+    </div>
+
+    <div class="card">
+      <label>Other income (£/yr)</label>
+      <input id="oiAmt" type="text" value="5,000">
+    </div>
+  </div>
+
+  <!-- Spending reduction -->
+  <div class="grid" style="margin-top:12px;">
+    <div class="card">
+      <label>Expenditure reduction age</label>
+      <input id="redAge" type="number" value="0">
+      <div class="muted">Set to 0 to disable.</div>
+    </div>
+
+    <div class="card">
+      <label>Expenditure reduction (% from that age)</label>
+      <input id="redPct" type="text" value="0">
+    </div>
+
+    <div class="card">
+      <label>Annual table</label>
+      <input id="showTable" type="checkbox">
+      <div class="muted">Show per-age breakdown.</div>
+    </div>
+
+    <div class="card">
+      <label>&nbsp;</label>
+      <div class="muted">Assumes cashflows are spread evenly over each year.</div>
+    </div>
+  </div>
+
+  <!-- Outputs -->
+  <div class="grid" style="margin-top:12px;">
+    <div class="card">
+      <div class="muted">Years to fund</div>
+      <div id="years" class="out">—</div>
+    </div>
+
+    <div class="card">
+      <div class="muted">Pot required (0% real)</div>
+      <div id="pot0" class="out">—</div>
+    </div>
+
+    <div class="card">
+      <div class="muted">Pot required (real return)</div>
+      <div id="potR" class="out">—</div>
+    </div>
+
+    <div class="card">
+      <div class="muted">Pot reduction after real returns</div>
+      <div id="reduce" class="out">—</div>
+    </div>
+  </div>
+
+  <!-- Annual table -->
+  <details id="tableWrap" style="display:none;">
+    <summary><strong>Annual table</strong></summary>
+    <table>
+      <thead>
+        <tr>
+          <th>Age</th>
+          <th>Drawings (adj.)</th>
+          <th>State pension</th>
+          <th>Other income</th>
+          <th>Net withdrawal</th>
+          <th>PV factor</th>
+          <th>PV of year</th>
+          <th>Cumulative PV</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </details>
+
+  <!-- Notes -->
+  <hr style="margin:40px 0 20px;">
+
+  <div style="font-size:13px; color:#444; line-height:1.5;">
+    <strong>Notes</strong>
+    <ol style="margin-top:8px; padding-left:18px;">
+      <li>
+        <strong>Real return</strong> represents the expected return on investments
+        relative to inflation. For example, if investments return 6% on average
+        and inflation is 3%, the real return is 3%.
+      </li>
+      <li>
+        <strong>Other income</strong> could include defined benefit (DB) pensions,
+        buy-to-let (BTL) income, or other guaranteed income streams.
+      </li>
+      <li>
+        <strong>Other lump sums</strong> (for example a DB pension commencement lump
+        sum or an inheritance) would reduce the required pot size further, but are
+        not explicitly modelled here.
+      </li>
+    </ol>
+  </div>
+
+  <!-- Disclaimer -->
+  <div style="margin-top:16px; font-size:12px; color:#666; line-height:1.5;">
+    <strong>Disclaimer</strong><br>
+    This calculator is provided for illustrative and educational purposes only.
+    It is based on simplified assumptions and does not constitute financial advice
+    or a personal recommendation. Actual outcomes will depend on future investment
+    returns, inflation, tax, legislation, and individual circumstances.
+    You should consider seeking regulated financial advice before making
+    retirement or investment decisions.
+  </div>
+
+  <script>
+    const fmtGBP = new Intl.NumberFormat("en-GB", {
+      style: "currency",
+      currency: "GBP",
+      maximumFractionDigits: 0
+    });
+
+    const fmtInt = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 });
+
+    function parseMoney(x){
+      const v = Number(String(x).replace(/[^0-9.-]/g,""));
+      return Number.isFinite(v) ? v : 0;
+    }
+
+    function parsePercent(x){
+      const v = Number(String(x).replace(/[^0-9.-]/g,""));
+      return Number.isFinite(v) ? v/100 : 0;
+    }
+
+    function formatMoney(el){
+      el.value = fmtInt.format(parseMoney(el.value));
+    }
+
+    function recalc(){
+      const retAge = +retAgeEl.value;
+      const lifeAge = +lifeAgeEl.value;
+
+      const drawings = parseMoney(drawingsEl.value);
+      const spAge = +spAgeEl.value;
+      const spAmt = parseMoney(spAmtEl.value);
+      const oiAge = +oiAgeEl.value;
+      const oiAmt = parseMoney(oiAmtEl.value);
+
+      const redAge = +redAgeEl.value;
+      const redPct = parsePercent(redPctEl.value);
+      const r = parsePercent(realREl.value);
+
+      const years = Math.max(0, lifeAge - retAge);
+      yearsEl.textContent = years;
+
+      let pot0 = 0, cumPV = 0;
+      let rows = [];
+
+      for(let k=0;k<years;k++){
+        const age = retAge + k;
+
+        let drawAdj = drawings;
+        if(redAge>0 && age>=redAge) drawAdj = drawings*(1-redPct);
+
+        const sp = age>=spAge ? spAmt : 0;
+        const oi = age>=oiAge ? oiAmt : 0;
+
+        const net = Math.max(0, drawAdj - sp - oi);
+        pot0 += net;
+
+        const factor = 1/Math.pow(1+r, k+0.5);
+        const pv = net*factor;
+        cumPV += pv;
+
+        if(showTableEl.checked){
+          rows.push({age,drawAdj,sp,oi,net,factor,pv,cumPV});
+        }
+      }
+
+      pot0El.textContent = fmtGBP.format(pot0);
+      potREl.textContent = fmtGBP.format(cumPV);
+      reduceEl.textContent = fmtGBP.format(pot0 - cumPV);
+
+      tableWrap.style.display = showTableEl.checked ? "block" : "none";
+      tableBody.innerHTML = rows.map(r=>`
+        <tr>
+          <td>${r.age}</td>
+          <td>${fmtGBP.format(r.drawAdj)}</td>
+          <td>${fmtGBP.format(r.sp)}</td>
+          <td>${fmtGBP.format(r.oi)}</td>
+          <td>${fmtGBP.format(r.net)}</td>
+          <td>${r.factor.toFixed(6)}</td>
+          <td>${fmtGBP.format(r.pv)}</td>
+          <td>${fmtGBP.format(r.cumPV)}</td>
+        </tr>
+      `).join("");
+    }
+
+    const [
+      retAgeEl, lifeAgeEl, drawingsEl, realREl,
+      spAgeEl, spAmtEl, oiAgeEl, oiAmtEl,
+      redAgeEl, redPctEl, showTableEl,
+      yearsEl, pot0El, potREl, reduceEl,
+      tableWrap, tableBody
+    ] = [
+      "retAge","lifeAge","drawings","realR",
+      "spAge","spAmt","oiAge","oiAmt",
+      "redAge","redPct","showTable",
+      "years","pot0","potR","reduce",
+      "tableWrap","tableBody"
+    ].map(id=>document.getElementById(id));
+
+    ["drawings","spAmt","oiAmt"].forEach(id=>{
+      const el=document.getElementById(id);
+      el.addEventListener("blur",()=>{formatMoney(el);recalc();});
+      el.addEventListener("input",recalc);
+    });
+
+    document.querySelectorAll("input").forEach(el=>{
+      el.addEventListener("input",recalc);
+    });
+
+    ["drawings","spAmt","oiAmt"].forEach(id=>formatMoney(document.getElementById(id)));
+    recalc();
+  </script>
+</body>
+</html>
